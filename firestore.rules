@@ -1,0 +1,523 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 160 && id.matches('^[a-z0-9._+\\-]+@[a-z0-9.\\-]+$');
+    }
+
+    function isValidClaimHash(h) {
+      return h is string && h.size() == 64 && h.matches('^[a-f0-9]{64}$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'hpopporeno84g@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+          exists(/databases/$(database)/documents/adminEmailAllowlist/$(request.auth.token.email.lower()))
+        )
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.role in ['super_admin', 'atasan'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSupervisorAccount(data) {
+      return data.keys().hasAll([
+          'accountId', 'fullName', 'username', 'rank',
+          'linkedEmail', 'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'accountId', 'fullName', 'username', 'rank',
+          'linkedEmail', 'accessCode', 'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.accountId is string && data.accountId.size() >= 2 && data.accountId.size() <= 64 &&
+        data.accountId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
+        data.rank in [
+          'Kepala Rumah Sakit',
+          'Wakil Kepala Rumah Sakit',
+          'Konsultan Medis Utama',
+          'Konsultan Medis Utama ( Trial )',
+          'Kepala Ruangan'
+        ] &&
+        data.linkedEmail is string && data.linkedEmail.size() <= 160 &&
+        (!('accessCode' in data) || (data.accessCode is string && data.accessCode.size() <= 32)) &&
+        data.isActive is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminEmailAllowlist(data) {
+      return data.keys().hasAll([
+          'email', 'accountId', 'fullName', 'username', 'rank', 'createdBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'email', 'accountId', 'fullName', 'username', 'rank', 'claimHash', 'createdBy', 'createdAt'
+        ]) &&
+        isValidEmailDocId(data.email) &&
+        data.accountId is string && data.accountId.size() >= 2 && data.accountId.size() <= 64 &&
+        data.accountId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
+        data.rank in [
+          'Kepala Rumah Sakit',
+          'Wakil Kepala Rumah Sakit',
+          'Konsultan Medis Utama',
+          'Konsultan Medis Utama ( Trial )',
+          'Kepala Ruangan'
+        ] &&
+        (!('claimHash' in data) || isValidClaimHash(data.claimHash)) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSupervisorClaim(data) {
+      return data.keys().hasAll([
+          'claimHash', 'accountId', 'fullName', 'username', 'rank',
+          'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'claimHash', 'accountId', 'fullName', 'username', 'rank',
+          'isActive', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidClaimHash(data.claimHash) &&
+        data.accountId is string && data.accountId.size() >= 2 && data.accountId.size() <= 64 &&
+        data.accountId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
+        data.rank in [
+          'Kepala Rumah Sakit',
+          'Wakil Kepala Rumah Sakit',
+          'Konsultan Medis Utama',
+          'Konsultan Medis Utama ( Trial )',
+          'Kepala Ruangan'
+        ] &&
+        data.isActive is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+          'memberCode', 'fullName', 'division', 'position',
+          'isActive', 'isPublished', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'memberCode', 'fullName', 'username', 'division', 'position',
+          'reqGaji', 'baseSalary', 'deduction', 'bonus', 'netSalary',
+          'sheetDutyCount', 'sheetLeaveCount', 'sheetAbsentCount',
+          'lastBatchId', 'lastPeriodLabel',
+          'isActive', 'isPublished', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 32 &&
+        data.memberCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 64)) &&
+        data.division is string && data.division.size() >= 2 && data.division.size() <= 60 &&
+        data.position is string && data.position.size() >= 2 && data.position.size() <= 80 &&
+        (!('reqGaji' in data) || data.reqGaji is bool) &&
+        (!('baseSalary' in data) || (data.baseSalary is number && data.baseSalary >= 0 && data.baseSalary <= 1000000000)) &&
+        (!('deduction' in data) || (data.deduction is number && data.deduction >= 0 && data.deduction <= 1000000000)) &&
+        (!('bonus' in data) || (data.bonus is number && data.bonus >= 0 && data.bonus <= 1000000000)) &&
+        (!('netSalary' in data) || (data.netSalary is number && data.netSalary >= 0 && data.netSalary <= 1000000000)) &&
+        (!('sheetDutyCount' in data) || (data.sheetDutyCount is number && data.sheetDutyCount >= 0 && data.sheetDutyCount <= 1000)) &&
+        (!('sheetLeaveCount' in data) || (data.sheetLeaveCount is number && data.sheetLeaveCount >= 0 && data.sheetLeaveCount <= 1000)) &&
+        (!('sheetAbsentCount' in data) || (data.sheetAbsentCount is number && data.sheetAbsentCount >= 0 && data.sheetAbsentCount <= 1000)) &&
+        (!('lastBatchId' in data) || (data.lastBatchId is string && data.lastBatchId.size() <= 64 && data.lastBatchId.matches('^[a-zA-Z0-9_\\-]*$'))) &&
+        (!('lastPeriodLabel' in data) || (data.lastPeriodLabel is string && data.lastPeriodLabel.size() <= 80)) &&
+        data.isActive is bool &&
+        data.isPublished is bool &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceReport(data) {
+      return data.keys().hasAll([
+          'memberId', 'memberCode', 'memberName', 'division', 'date',
+          'shiftName', 'dutyTask', 'checkInTime', 'checkOutTime',
+          'durationMinutes', 'status', 'notes', 'uploadBatchId',
+          'isPublished', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'memberId', 'memberCode', 'memberName', 'division', 'date',
+          'shiftName', 'dutyTask', 'checkInTime', 'checkOutTime',
+          'durationMinutes', 'status', 'notes', 'uploadBatchId',
+          'isPublished', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.memberId is string && data.memberId.size() >= 2 && data.memberId.size() <= 32 &&
+        data.memberId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 32 &&
+        data.memberCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 100 &&
+        data.division is string && data.division.size() >= 2 && data.division.size() <= 60 &&
+        data.date is string && data.date.size() == 10 &&
+        data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.shiftName is string && data.shiftName.size() >= 1 && data.shiftName.size() <= 60 &&
+        data.dutyTask is string && data.dutyTask.size() >= 1 && data.dutyTask.size() <= 160 &&
+        data.checkInTime is string && data.checkInTime.size() <= 10 &&
+        data.checkOutTime is string && data.checkOutTime.size() <= 10 &&
+        data.durationMinutes is number && data.durationMinutes >= 0 && data.durationMinutes <= 1440 &&
+        data.status in ['Hadir', 'Terlambat', 'Izin', 'Alpa'] &&
+        data.notes is string && data.notes.size() <= 300 &&
+        data.uploadBatchId is string && data.uploadBatchId.size() <= 64 &&
+        data.uploadBatchId.matches('^[a-zA-Z0-9_\\-]*$') &&
+        data.isPublished is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDutyBatch(data) {
+      return data.keys().hasAll([
+          'fileName', 'periodLabel', 'recordCount',
+          'uploadedBy', 'uploadedByName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'fileName', 'periodLabel', 'recordCount',
+          'uploadedBy', 'uploadedByName', 'createdAt'
+        ]) &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120 &&
+        data.periodLabel is string && data.periodLabel.size() >= 1 && data.periodLabel.size() <= 80 &&
+        data.recordCount is number && data.recordCount >= 1 && data.recordCount <= 5000 &&
+        isValidId(data.uploadedBy) &&
+        data.uploadedByName is string && data.uploadedByName.size() >= 1 && data.uploadedByName.size() <= 100 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLeaveRequest(data) {
+      return data.keys().hasAll([
+          'requestId', 'memberCode', 'memberName', 'division', 'date',
+          'leaveType', 'reason', 'status', 'reviewNotes',
+          'reviewedBy', 'reviewedByName', 'isPublished', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'requestId', 'memberCode', 'memberName', 'division', 'date',
+          'leaveType', 'reason', 'status', 'reviewNotes',
+          'reviewedBy', 'reviewedByName', 'isPublished', 'createdAt', 'updatedAt'
+        ]) &&
+        data.requestId is string && data.requestId.size() >= 2 && data.requestId.size() <= 64 &&
+        data.requestId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.memberCode is string && data.memberCode.size() >= 2 && data.memberCode.size() <= 32 &&
+        data.memberCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 100 &&
+        data.division is string && data.division.size() >= 2 && data.division.size() <= 60 &&
+        data.date is string && data.date.size() == 10 &&
+        data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.leaveType in ['Izin', 'Sakit', 'Cuti'] &&
+        data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 300 &&
+        data.status in ['Menunggu', 'Disetujui', 'Ditolak'] &&
+        data.reviewNotes is string && data.reviewNotes.size() <= 300 &&
+        data.reviewedBy is string && data.reviewedBy.size() <= 128 &&
+        data.reviewedByName is string && data.reviewedByName.size() <= 100 &&
+        data.isPublished is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll([
+          'logId', 'actorUid', 'actorName', 'actorRank',
+          'actionType', 'targetLabel', 'details', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'logId', 'actorUid', 'actorName', 'actorRank',
+          'actionType', 'targetLabel', 'details', 'createdAt'
+        ]) &&
+        data.logId is string && data.logId.size() >= 2 && data.logId.size() <= 64 &&
+        data.logId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 100 &&
+        data.actorRank is string && data.actorRank.size() >= 1 && data.actorRank.size() <= 60 &&
+        data.actionType in [
+          'UPLOAD_CSV', 'ROLLBACK_BATCH', 'CREATE_REPORT', 'UPDATE_REPORT',
+          'DELETE_REPORT', 'TOGGLE_REQ_GAJI', 'UPSERT_MEMBER', 'DELETE_MEMBER',
+          'APPROVE_LEAVE', 'REJECT_LEAVE', 'UPSERT_SUPERVISOR', 'DELETE_SUPERVISOR'
+        ] &&
+        data.targetLabel is string && data.targetLabel.size() >= 1 && data.targetLabel.size() <= 120 &&
+        data.details is string && data.details.size() >= 1 && data.details.size() <= 300 &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // 1. Admins (PII-Isolated)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(adminId) &&
+        isBootstrappedAdmin() &&
+        isValidAdminUser(incoming()) &&
+        incoming().uid == adminId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(adminId) &&
+        isValidAdminUser(incoming()) &&
+        isBootstrappedAdmin() &&
+        incoming().uid == existing().uid &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'email']);
+      allow delete: if isValidId(adminId) && isBootstrappedAdmin() && adminId != request.auth.uid;
+    }
+
+    // 2. Supervisor Accounts Directory (PII-Isolated: linkedEmail)
+    match /supervisorAccounts/{accountId} {
+      allow get: if isValidId(accountId) && isAdmin();
+      allow list: if isVerifiedUser() && (
+        isBootstrappedAdmin() ||
+        existing().linkedEmail == request.auth.token.email.lower()
+      );
+      allow create: if isValidId(accountId) &&
+        isAdmin() &&
+        isValidSupervisorAccount(incoming()) &&
+        incoming().accountId == accountId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(accountId) &&
+        isValidSupervisorAccount(incoming()) &&
+        isAdmin() &&
+        incoming().accountId == existing().accountId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'username', 'rank', 'linkedEmail', 'accessCode', 'isActive', 'updatedAt'
+        ]);
+      allow delete: if isValidId(accountId) && isAdmin();
+    }
+
+    // 3. Admin Email Allowlist (PII-Isolated)
+    match /adminEmailAllowlist/{emailKey} {
+      allow get: if isValidEmailDocId(emailKey) && (
+        isAdmin() ||
+        (isVerifiedUser() && request.auth.token.email.lower() == emailKey)
+      );
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidEmailDocId(emailKey) &&
+        isValidAdminEmailAllowlist(incoming()) &&
+        incoming().email == emailKey &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isVerifiedUser() &&
+            request.auth.token.email.lower() == emailKey &&
+            'claimHash' in incoming() &&
+            isValidClaimHash(incoming().claimHash) &&
+            exists(/databases/$(database)/documents/supervisorClaims/$(incoming().claimHash)) &&
+            get(/databases/$(database)/documents/supervisorClaims/$(incoming().claimHash)).data.isActive == true &&
+            get(/databases/$(database)/documents/supervisorClaims/$(incoming().claimHash)).data.accountId == incoming().accountId &&
+            get(/databases/$(database)/documents/supervisorClaims/$(incoming().claimHash)).data.rank == incoming().rank &&
+            get(/databases/$(database)/documents/supervisorClaims/$(incoming().claimHash)).data.username == incoming().username &&
+            get(/databases/$(database)/documents/supervisorClaims/$(incoming().claimHash)).data.fullName == incoming().fullName
+          )
+        );
+      allow update: if isValidEmailDocId(emailKey) &&
+        isValidAdminEmailAllowlist(incoming()) &&
+        isAdmin() &&
+        incoming().email == existing().email &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'accountId', 'fullName', 'username', 'rank'
+        ]);
+      allow delete: if isValidEmailDocId(emailKey) && isAdmin();
+    }
+
+    // 3b. Hashed Supervisor Activation Claims (Non-Enumerable)
+    match /supervisorClaims/{claimHash} {
+      allow get: if isValidClaimHash(claimHash) && isVerifiedUser();
+      allow list: if false;
+      allow create: if isValidClaimHash(claimHash) &&
+        isAdmin() &&
+        isValidSupervisorClaim(incoming()) &&
+        incoming().claimHash == claimHash &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidClaimHash(claimHash) &&
+        isAdmin() &&
+        isValidSupervisorClaim(incoming()) &&
+        incoming().claimHash == existing().claimHash &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidClaimHash(claimHash) && isAdmin();
+    }
+
+    // 4. Members (Public Non-PII Roster)
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && (existing().isPublished == true || isAdmin());
+      allow list: if existing().isPublished == true || isBootstrappedAdmin();
+      allow create: if isValidId(memberId) &&
+        isAdmin() &&
+        isValidMember(incoming()) &&
+        incoming().memberCode == memberId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(memberId) &&
+        isValidMember(incoming()) &&
+        isAdmin() &&
+        incoming().memberCode == existing().memberCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'username', 'division', 'position',
+          'reqGaji', 'baseSalary', 'deduction', 'bonus', 'netSalary',
+          'sheetDutyCount', 'sheetLeaveCount', 'sheetAbsentCount',
+          'lastBatchId', 'lastPeriodLabel',
+          'isActive', 'isPublished', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(memberId) && isAdmin();
+    }
+
+    // 5. Attendance Reports (Public Non-PII Attendance & Duty Logs)
+    match /attendanceReports/{reportId} {
+      allow get: if isValidId(reportId) && (existing().isPublished == true || isAdmin());
+      allow list: if existing().isPublished == true || isBootstrappedAdmin();
+      allow create: if isValidId(reportId) &&
+        isAdmin() &&
+        isValidAttendanceReport(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/members/$(incoming().memberId));
+      allow update: if isValidId(reportId) &&
+        isValidAttendanceReport(incoming()) &&
+        isAdmin() &&
+        incoming().memberId == existing().memberId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'memberCode', 'memberName', 'division', 'date',
+          'shiftName', 'dutyTask', 'checkInTime', 'checkOutTime',
+          'durationMinutes', 'status', 'notes', 'uploadBatchId',
+          'isPublished', 'updatedAt'
+        ]);
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // 6. Duty Batches (Admin Audit Log)
+    match /dutyBatches/{batchId} {
+      allow get: if isValidId(batchId) && isAdmin();
+      allow list: if isVerifiedUser() && (isBootstrappedAdmin() || existing().uploadedBy == request.auth.uid);
+      allow create: if isValidId(batchId) &&
+        isAdmin() &&
+        isValidDutyBatch(incoming()) &&
+        incoming().uploadedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(batchId) && isAdmin();
+    }
+
+    // 7. Online Leave Requests (Public Non-PII Submission for Registered Members, Admin Review)
+    match /leaveRequests/{requestId} {
+      allow get: if isValidId(requestId) && (existing().isPublished == true || isAdmin());
+      allow list: if existing().isPublished == true || isBootstrappedAdmin();
+      allow create: if isValidId(requestId) &&
+        isValidLeaveRequest(incoming()) &&
+        incoming().requestId == requestId &&
+        incoming().status == 'Menunggu' &&
+        incoming().reviewNotes == '' &&
+        incoming().reviewedBy == '' &&
+        incoming().reviewedByName == '' &&
+        incoming().isPublished == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/members/$(incoming().memberCode));
+      allow update: if isValidId(requestId) &&
+        isValidLeaveRequest(incoming()) &&
+        isAdmin() &&
+        incoming().requestId == existing().requestId &&
+        incoming().memberCode == existing().memberCode &&
+        incoming().memberName == existing().memberName &&
+        incoming().division == existing().division &&
+        incoming().date == existing().date &&
+        incoming().leaveType == existing().leaveType &&
+        incoming().reason == existing().reason &&
+        incoming().isPublished == existing().isPublished &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().status in ['Disetujui', 'Ditolak'] &&
+        incoming().reviewedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewNotes', 'reviewedBy', 'reviewedByName', 'updatedAt'
+        ]);
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // 8. Supervisor Activity Audit Logs (Immutable Admin-Only)
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isVerifiedUser() && (isBootstrappedAdmin() || existing().actorUid == request.auth.uid);
+      allow create: if isValidId(logId) &&
+        isAdmin() &&
+        isValidActivityLog(incoming()) &&
+        incoming().logId == logId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isBootstrappedAdmin();
+    }
+  }
+}

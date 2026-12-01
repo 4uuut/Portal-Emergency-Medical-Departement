@@ -1,0 +1,717 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized supervisor or administrator account allowed to upload duty reports and manage attendance records.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address of the administrator.",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the administrator.",
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "atasan"],
+          "description": "Administrative access tier."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the admin who granted access.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdBy", "createdAt"]
+    },
+    "SupervisorAccount": {
+      "title": "SupervisorAccount",
+      "description": "Hospital supervisor account profile with rank and linked Google email for Admin Dashboard access.",
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string",
+          "description": "Sanitized identifier derived from supervisor username.",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full display name of the supervisor.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "username": {
+          "type": "string",
+          "description": "Organizational username (e.g. bane.89, helznur).",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "rank": {
+          "type": "string",
+          "enum": [
+            "Kepala Rumah Sakit",
+            "Wakil Kepala Rumah Sakit",
+            "Konsultan Medis Utama",
+            "Konsultan Medis Utama ( Trial )",
+            "Kepala Ruangan"
+          ],
+          "description": "Supervisor rank in the hospital hierarchy."
+        },
+        "linkedEmail": {
+          "type": "string",
+          "description": "Linked lowercase Google email address for login authorization.",
+          "maxLength": 160
+        },
+        "accessCode": {
+          "type": "string",
+          "description": "Supervisor activation code used to claim an account with Google Sign-In.",
+          "maxLength": 32
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the supervisor account currently has active admin privileges."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the super admin who created this record.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "accountId",
+        "fullName",
+        "username",
+        "rank",
+        "linkedEmail",
+        "isActive",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminEmailAllowlist": {
+      "title": "AdminEmailAllowlist",
+      "description": "Verified Google email allowlist mapping supervisor emails to their rank and account ID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Lowercase Google email address.",
+          "maxLength": 160
+        },
+        "accountId": {
+          "type": "string",
+          "description": "Reference to /supervisorAccounts/{accountId}.",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Supervisor full name.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "username": {
+          "type": "string",
+          "description": "Supervisor username.",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "rank": {
+          "type": "string",
+          "enum": [
+            "Kepala Rumah Sakit",
+            "Wakil Kepala Rumah Sakit",
+            "Konsultan Medis Utama",
+            "Konsultan Medis Utama ( Trial )",
+            "Kepala Ruangan"
+          ],
+          "description": "Supervisor rank."
+        },
+        "claimHash": {
+          "type": "string",
+          "description": "Optional SHA-256 claim token hash when self-activated by a supervisor.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the admin who authorized this email.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server authorization timestamp."
+        }
+      },
+      "required": ["email", "accountId", "fullName", "username", "rank", "createdBy", "createdAt"]
+    },
+    "SupervisorClaim": {
+      "title": "SupervisorClaim",
+      "description": "Hashed supervisor activation record keyed by SHA-256(username:accessCode) enabling verified Google users to claim their assigned supervisor account.",
+      "type": "object",
+      "properties": {
+        "claimHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of lowercase username and access code.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "accountId": {
+          "type": "string",
+          "description": "Reference to /supervisorAccounts/{accountId}.",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Supervisor full name.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "username": {
+          "type": "string",
+          "description": "Supervisor username.",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "rank": {
+          "type": "string",
+          "enum": [
+            "Kepala Rumah Sakit",
+            "Wakil Kepala Rumah Sakit",
+            "Konsultan Medis Utama",
+            "Konsultan Medis Utama ( Trial )",
+            "Kepala Ruangan"
+          ],
+          "description": "Supervisor rank."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether this activation claim is active."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the admin who generated this claim.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["claimHash", "accountId", "fullName", "username", "rank", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Non-PII public SAMD EMS member record including rank, salary request, and weekly recapitulation.",
+      "type": "object",
+      "properties": {
+        "memberCode": {
+          "type": "string",
+          "description": "Unique member identifier code (e.g. SAMD-001).",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full name of the member.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "username": {
+          "type": "string",
+          "description": "Discord/UCP username extracted from member name.",
+          "maxLength": 64
+        },
+        "division": {
+          "type": "string",
+          "description": "Medical unit or division name.",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "position": {
+          "type": "string",
+          "description": "Medical rank or pangkat of the member.",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "reqGaji": {
+          "type": "boolean",
+          "description": "Whether member submitted salary request (REQ GAJI)."
+        },
+        "baseSalary": {
+          "type": "number",
+          "description": "Base salary in IDR."
+        },
+        "deduction": {
+          "type": "number",
+          "description": "Absence salary deduction in IDR."
+        },
+        "bonus": {
+          "type": "number",
+          "description": "Duty bonus in IDR."
+        },
+        "netSalary": {
+          "type": "number",
+          "description": "Total net salary in IDR."
+        },
+        "sheetDutyCount": {
+          "type": "number",
+          "description": "Duty count reported in spreadsheet."
+        },
+        "sheetLeaveCount": {
+          "type": "number",
+          "description": "Leave count reported in spreadsheet."
+        },
+        "sheetAbsentCount": {
+          "type": "number",
+          "description": "Absent count reported in spreadsheet."
+        },
+        "lastBatchId": {
+          "type": "string",
+          "description": "Batch ID of the most recent CSV upload that included this member.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "lastPeriodLabel": {
+          "type": "string",
+          "description": "Period label of the most recent CSV upload.",
+          "maxLength": 80
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the member is currently active."
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Controls visibility on the public member attendance portal."
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the admin who last updated this member.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["memberCode", "fullName", "division", "position", "isActive", "isPublished", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "AttendanceReport": {
+      "title": "AttendanceReport",
+      "description": "Individual member attendance and duty log entry.",
+      "type": "object",
+      "properties": {
+        "memberId": {
+          "type": "string",
+          "description": "Document ID referencing /members/{memberId}.",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberCode": {
+          "type": "string",
+          "description": "Member identifier code.",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberName": {
+          "type": "string",
+          "description": "Member full name snapshot for display.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "division": {
+          "type": "string",
+          "description": "Member division snapshot.",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "date": {
+          "type": "string",
+          "description": "Duty date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "shiftName": {
+          "type": "string",
+          "description": "Shift label (e.g. Shift Pagi, Duty Harian).",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "dutyTask": {
+          "type": "string",
+          "description": "Assigned duty task or post description.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "checkInTime": {
+          "type": "string",
+          "description": "Check-in time string (HH:mm or -).",
+          "maxLength": 10
+        },
+        "checkOutTime": {
+          "type": "string",
+          "description": "Check-out time string (HH:mm or -).",
+          "maxLength": 10
+        },
+        "durationMinutes": {
+          "type": "number",
+          "description": "Total duty duration in minutes (0 to 1440)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Hadir", "Terlambat", "Izin", "Alpa"],
+          "description": "Attendance status classification."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Supervisor remarks or attendance notes.",
+          "maxLength": 300
+        },
+        "uploadBatchId": {
+          "type": "string",
+          "description": "Optional reference to /dutyBatches/{batchId}.",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Whether this attendance entry is visible to members."
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "UID of the admin who recorded or uploaded this entry.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "memberId",
+        "memberCode",
+        "memberName",
+        "division",
+        "date",
+        "shiftName",
+        "dutyTask",
+        "checkInTime",
+        "checkOutTime",
+        "durationMinutes",
+        "status",
+        "notes",
+        "uploadBatchId",
+        "isPublished",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DutyBatch": {
+      "title": "DutyBatch",
+      "description": "Audit record of a duty report batch upload by an administrator.",
+      "type": "object",
+      "properties": {
+        "fileName": {
+          "type": "string",
+          "description": "Uploaded file name or manual batch title.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "periodLabel": {
+          "type": "string",
+          "description": "Period summary of the uploaded report.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "recordCount": {
+          "type": "number",
+          "description": "Number of attendance records included in this batch."
+        },
+        "uploadedBy": {
+          "type": "string",
+          "description": "UID of the admin who uploaded the batch.",
+          "maxLength": 128
+        },
+        "uploadedByName": {
+          "type": "string",
+          "description": "Display name of the uploading admin.",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server upload timestamp."
+        }
+      },
+      "required": ["fileName", "periodLabel", "recordCount", "uploadedBy", "uploadedByName", "createdAt"]
+    },
+    "LeaveRequest": {
+      "title": "LeaveRequest",
+      "description": "Online member leave or permission request reviewed by supervisors.",
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "description": "Unique identifier for the leave request.",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberCode": {
+          "type": "string",
+          "description": "Member code referencing /members/{memberId}.",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "memberName": {
+          "type": "string",
+          "description": "Full name of the requesting member.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "division": {
+          "type": "string",
+          "description": "Member division.",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "date": {
+          "type": "string",
+          "description": "Requested leave date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "leaveType": {
+          "type": "string",
+          "enum": ["Izin", "Sakit", "Cuti"],
+          "description": "Type of leave requested."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Reason provided by the member.",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Menunggu", "Disetujui", "Ditolak"],
+          "description": "Approval state of the leave request."
+        },
+        "reviewNotes": {
+          "type": "string",
+          "description": "Optional supervisor review notes.",
+          "maxLength": 300
+        },
+        "reviewedBy": {
+          "type": "string",
+          "description": "UID of the supervisor who reviewed the request.",
+          "maxLength": 128
+        },
+        "reviewedByName": {
+          "type": "string",
+          "description": "Display name of the reviewing supervisor.",
+          "maxLength": 100
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Whether the non-PII status is visible on the member portal."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server submission timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "requestId",
+        "memberCode",
+        "memberName",
+        "division",
+        "date",
+        "leaveType",
+        "reason",
+        "status",
+        "reviewNotes",
+        "reviewedBy",
+        "reviewedByName",
+        "isPublished",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable supervisor audit trail recording administrative actions.",
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "description": "Unique audit log identifier.",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "description": "Firebase UID of the acting supervisor.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "description": "Display name of the acting supervisor.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "actorRank": {
+          "type": "string",
+          "description": "Rank of the acting supervisor.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "actionType": {
+          "type": "string",
+          "enum": [
+            "UPLOAD_CSV",
+            "ROLLBACK_BATCH",
+            "CREATE_REPORT",
+            "UPDATE_REPORT",
+            "DELETE_REPORT",
+            "TOGGLE_REQ_GAJI",
+            "UPSERT_MEMBER",
+            "DELETE_MEMBER",
+            "APPROVE_LEAVE",
+            "REJECT_LEAVE",
+            "UPSERT_SUPERVISOR",
+            "DELETE_SUPERVISOR"
+          ],
+          "description": "Category of the audited admin action."
+        },
+        "targetLabel": {
+          "type": "string",
+          "description": "Human-readable target identifier.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "details": {
+          "type": "string",
+          "description": "Summary of the change performed.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the action."
+        }
+      },
+      "required": ["logId", "actorUid", "actorName", "actorRank", "actionType", "targetLabel", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized supervisor/admin profiles; PII-isolated."
+    },
+    "/supervisorAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/SupervisorAccount" },
+      "description": "Hospital supervisor account directory with ranks and email bindings."
+    },
+    "/adminEmailAllowlist/{emailKey}": {
+      "schema": { "$ref": "#/entities/AdminEmailAllowlist" },
+      "description": "Verified supervisor Google email allowlist."
+    },
+    "/supervisorClaims/{claimHash}": {
+      "schema": { "$ref": "#/entities/SupervisorClaim" },
+      "description": "Hashed activation codes allowing supervisors to link their Google account."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Public non-PII SAMD EMS member roster and salary summary."
+    },
+    "/attendanceReports/{reportId}": {
+      "schema": { "$ref": "#/entities/AttendanceReport" },
+      "description": "Individual member attendance and duty logs."
+    },
+    "/dutyBatches/{batchId}": {
+      "schema": { "$ref": "#/entities/DutyBatch" },
+      "description": "Admin audit trail for uploaded duty report batches."
+    },
+    "/leaveRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/LeaveRequest" },
+      "description": "Online member leave requests and approval statuses."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Immutable supervisor activity audit log."
+    }
+  }
+}

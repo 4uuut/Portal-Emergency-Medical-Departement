@@ -1,0 +1,6 @@
+{
+  "name": "PantauDuty — Portal Absensi & Rekapitulasi Duty Anggota",
+  "description": "Portal transparan laporan absensi anggota, unggah laporan duty atasan, dan dashboard rekapitulasi kehadiran real-time.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
